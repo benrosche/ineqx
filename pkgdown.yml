@@ -1,0 +1,15 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  did-identification: did-identification.html
+  examples: examples.html
+  faq: faq.html
+  installation: installation.html
+  model: model.html
+  split-step-workflow: split-step-workflow.html
+  tutorial: tutorial.html
+last_built: 2026-12-08T10:39Z
+urls:
+  reference: https://benrosche.github.io/ineqx/reference
+  article: https://benrosche.github.io/ineqx/articles
