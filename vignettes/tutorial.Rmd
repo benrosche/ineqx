@@ -38,7 +38,7 @@ panel data on individuals across multiple years, three groups
 (`group = 1, 2, 3`), and a binary treatment indicator (`x`).
 
 ```{r setup}
-devtools::load_all()
+library(ineqx)
 
 data("incdat")
 str(incdat)
