@@ -75,9 +75,111 @@
 #'   matching the integrated \code{\link{ineqx}()} path. Pass \code{na.fail} to
 #'   error on NAs, or \code{na.pass} to keep them (and let \code{predict()}
 #'   propagate them).
+#' @param weights Sampling weights for the group-level aggregation. Only used
+#'   in model mode. One of: \code{NULL} (default) to reuse the model's weights,
+#'   a character column name in \code{data}, a numeric vector of length
+#'   \code{nrow(data)}, or \code{FALSE} to aggregate unweighted. With
+#'   \code{NULL}, the weight column is taken from a model fit by
+#'   \code{\link{fit_ineqx_model}(weights = "col")}, or from a bare column
+#'   name in the \code{weights =} argument of a direct \code{gamlss()} call;
+#'   if the model has non-constant prior weights that cannot be matched to a
+#'   column (e.g. a numeric vector was passed at fit time), a warning is
+#'   issued and the aggregation is unweighted, so pass \code{weights}
+#'   explicitly in that case. When weights are used, \code{pi} is each
+#'   group's weighted share of the treated population in each time period,
+#'   and the group moments (\code{mu0}, \code{sigma0}, \code{beta},
+#'   \code{lambda}, and the DiD pre-period anchors) are weighted means
+#'   (weighted law of total variance for the marginal estimand) over the
+#'   target subpopulation -- the treated in the post period for DiD, the whole
+#'   group-time cell otherwise. The delta-method vcov uses the same weighted
+#'   aggregation. Only relative weights matter here; all-equal weights give
+#'   exactly the unweighted result.
+#' @param diagnostics Logical, run the model diagnostics described in the
+#'   section \emph{Diagnostics} (model mode only). Default \code{TRUE}. The
+#'   diagnostics only issue warnings and never change any estimate or the
+#'   vcov; set to \code{FALSE} to skip them (bootstrap replicates always do).
+#' @param diagnostics_control A list of thresholds for the diagnostics:
+#'   \code{sd_ratio} (default 2; a pre-period cell is flagged if the SD ratio
+#'   model/data is above \code{sd_ratio} or below \code{1 / sd_ratio}),
+#'   \code{mean_diff} (default 0.5; flagged if the model and data means
+#'   differ by more than \code{mean_diff} empirical SDs), \code{min_n}
+#'   (default 2; minimum number of treated pre-period observations for the
+#'   comparison) and \code{max_list} (default 5; number of flagged entries
+#'   listed in each warning). Unspecified elements keep their defaults.
+#' @param verbose Logical, print progress messages (model mode). Default TRUE.
+#'
+#' @section Diagnostics:
+#' In model mode, \code{ineqx_params()} runs three cheap checks (no extra
+#' model fits; they reuse the predictions and aggregates already computed),
+#' stores the results in \code{$diagnostics} (a list of data.frames), emits
+#' one concise warning per check that flags something, and summarises them
+#' in \code{print()}:
+#' \describe{
+#'   \item{\code{aliased}}{Coefficients of the mu or sigma equation that are
+#'     \code{NA} (aliased: collinear terms or empty interaction cells).
+#'     Columns \code{equation}, \code{coefficient}.}
+#'   \item{\code{support}}{For factor variables that the model interacts with
+#'     \code{treat} and/or \code{post} (read from the model terms; a variable
+#'     counts as a factor if it evaluates to a factor, character or logical
+#'     vector, e.g. a factor column or \code{factor(x)}), every level present
+#'     among the treated target units of a group x time cell (treated,
+#'     post-period for DiD) must also occur in that cell among the untreated
+#'     in the pre and in the post period (DiD) or among the untreated (simple
+#'     difference). For DiD, factors that interact with \code{treat} must also
+#'     occur among the treated in the pre period. Only the flagged cell x
+#'     variable x level rows are returned, with the counts in each comparison
+#'     cell (\code{NA} = not required). Numeric covariates (including
+#'     polynomials and splines) and additive factors are not checked; the
+#'     names of the checked factors are in \code{attr(, "checked")}.}
+#'   \item{\code{prefit}}{(DiD only.) Per group x time cell, the
+#'     model-implied pre-period mean and SD of the treated (\code{mu1_pre},
+#'     \code{sigma1_pre}, i.e. marginal or residual moments per
+#'     \code{estimand}, evaluated at the covariates of the treated target
+#'     units) versus the empirical mean and SD of the outcome among treated
+#'     pre-period observations of the cell, weighted with the aggregation
+#'     weights (population SD formula). The outcome is compared on the scale
+#'     the model was fit on: the left-hand side of the mu formula evaluated
+#'     in \code{data} (so \code{log(y)} or \code{log1p(y)} in the formula are
+#'     honoured), log-transformed if the model was fit with
+#'     \code{fit_ineqx_model(transform = "log")}. Cells whose SD ratio or
+#'     standardized mean difference exceed the thresholds in
+#'     \code{diagnostics_control} are flagged. Large discrepancies typically
+#'     come from flexible terms (polynomials, splines) interacted with treat
+#'     x post in small cells, and propagate into \code{sigma0} and
+#'     \code{lambda}. With time-varying covariates, small differences are
+#'     expected because the model moments use the treated units'
+#'     post-period covariates.}
+#' }
+#'
+#' @section Identification in DiD designs:
+#' With \code{post}, the counterfactual for each treated post-period unit is
+#' \eqn{\hat\mu(1,0) + \hat\mu(0,1) - \hat\mu(0,0)} (and the analogous ratio
+#' for \eqn{\sigma}), evaluated at the unit's own covariates. With controls
+#' entering additively this imposes plain parallel trends. Interacting
+#' controls with \code{post} only lets the treated contribute to the
+#' estimated covariate-specific trends, so part of a heterogeneous treatment
+#' effect leaks into the counterfactual. Interacting (coarse) controls with
+#' \code{treat * post} identifies the trends from the untreated only and
+#' imposes conditional parallel trends in both the mean and the log-SD
+#' equation (an outcome-regression DiD in the sense of Sant'Anna and Zhao,
+#' 2020). See \code{vignette("did-identification", package = "ineqx")}.
+#'
+#' @section Survey weights and standard errors:
+#' The delta-method vcov is model-based: it propagates the GAMLSS
+#' coefficient covariance, treating the weights as fixed, and is not a
+#' design-based (survey) variance. Fit with \code{\link{fit_ineqx_model}},
+#' which normalizes the weights to mean 1, so that this covariance reflects
+#' the actual number of observations; a model fit directly with
+#' \code{gamlss()} on raw survey weights (e.g. CPS weights with mean
+#' \eqn{\sim 10^4}) treats them as frequency weights and understates the SEs
+#' by roughly \eqn{\sqrt{\mathrm{mean}(w)}}. Prefer the bootstrap
+#' (\code{\link{bootstrap_params}}) for final inference.
 #'
 #' @return An object of class \code{"ineqx_desc_params"} (descriptive mode) or
-#'   \code{"ineqx_params"} (causal mode)
+#'   \code{"ineqx_params"} (causal mode). In model mode with
+#'   \code{diagnostics = TRUE}, the element \code{$diagnostics} holds the
+#'   diagnostics (see the \emph{Diagnostics} section); it is \code{NULL}
+#'   otherwise.
 #'
 #' @details
 #' When \code{model} is provided, the function generates predictions under
@@ -148,6 +250,9 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
                           ystat = "Var", estimand = c("marginal", "residual"),
                           vcov = NULL,
                           na.action = stats::na.omit,
+                          weights = NULL,
+                          diagnostics = TRUE,
+                          diagnostics_control = list(),
                           verbose = TRUE) {
 
   estimand <- match.arg(estimand)
@@ -176,7 +281,9 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
       treat = treat, group = group,
       time = time, post = post,
       ystat = ystat, estimand = estimand, vcov = vcov,
-      na.action = na.action
+      na.action = na.action, weights = weights,
+      diagnostics = diagnostics, diagnostics_control = diagnostics_control,
+      verbose = verbose
     )
   } else {
     # -------------------------------------------------------------------- #
@@ -311,6 +418,9 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
                                       time, post, ystat,
                                       estimand = "marginal", vcov,
                                       na.action = stats::na.omit,
+                                      weights = NULL,
+                                      diagnostics = TRUE,
+                                      diagnostics_control = list(),
                                       verbose = TRUE) {
 
   if (!requireNamespace("gamlss", quietly = TRUE)) {
@@ -326,6 +436,16 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
   if (!group %in% names(data)) stop("'", group, "' not found in data")
   if (!is.null(time) && !time %in% names(data)) stop("'", time, "' not found in data")
   if (!is.null(post) && !post %in% names(data)) stop("'", post, "' not found in data")
+  if (!is.logical(diagnostics) || length(diagnostics) != 1L || is.na(diagnostics)) {
+    stop("'diagnostics' must be TRUE or FALSE")
+  }
+  if (diagnostics) diag_ctrl <- .diagnostics_control(diagnostics_control)
+
+  # Resolve aggregation weights and materialize them as `.ineqx_w` BEFORE
+  # na.action, so row-dropping stays aligned (as in fit_ineqx_model()).
+  w_vec <- .resolve_params_weights(weights, model, data)
+  has_w <- !is.null(w_vec)
+  if (has_w) data$.ineqx_w <- w_vec
 
   # Apply na.action to model-relevant columns. Mirrors the integrated ineqx()
   # path's .complete_model_data() so the manual two-step entry point
@@ -333,7 +453,8 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
   vars <- unique(c(
     all.vars(formula(model, what = "mu")),
     all.vars(formula(model, what = "sigma")),
-    treat, group, time, post
+    treat, group, time, post,
+    if (has_w) ".ineqx_w"
   ))
   vars <- intersect(vars, names(data))
   n_before <- nrow(data)
@@ -342,6 +463,16 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
   if (verbose && n_after < n_before) {
     message("  N = ", n_after, " (", n_before - n_after,
             " rows omitted by na.action).")
+  }
+
+  # Aggregation weights aligned with `data`. NULL means unweighted; all-equal
+  # weights are collapsed to NULL so they reproduce the unweighted results
+  # bit-for-bit.
+  w <- NULL
+  if (has_w) {
+    w <- .rescale_weights(data$.ineqx_w)
+    data$.ineqx_w <- NULL
+    if (all(w == w[1L])) w <- NULL
   }
 
   # vcov defaults to TRUE for model path
@@ -401,9 +532,10 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
     }
     mu_acc    <- rep(0, nrow(data))
     sigma_acc <- rep(0, nrow(data))
+    w_all <- if (is.null(w)) rep(1, nrow(data)) else w
     for (tl in treat_levels) {
       p <- .pred_at(tl, post_val)
-      freq <- sum(data[[treat]] == tl) / sum(data[[treat]] != 0)
+      freq <- sum(w_all[data[[treat]] == tl]) / sum(w_all[data[[treat]] != 0])
       mu_acc    <- mu_acc    + freq * p$mu
       sigma_acc <- sigma_acc + freq * p$sigma
     }
@@ -473,17 +605,22 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
       } else {
         idx_use <- which(idx_cell)
       }
-      n_treated <- sum(data[[treat]][idx_use] != 0)
+      # Treated mass in the target sub-population: a count when unweighted,
+      # the sum of weights otherwise (pi is normalized from this below).
+      # w_use holds the target sub-population's weights (NULL = unweighted).
+      w_use <- if (is.null(w)) NULL else w[idx_use]
+      is_tr <- data[[treat]][idx_use] != 0
+      n_treated <- if (is.null(w_use)) sum(is_tr) else sum(w_use[is_tr])
 
       if (estimand == "marginal") {
         # ---- Marginal: law of total variance over the covariate dist. ----
-        gm <- .marginal_group_moments(po_m0, po_m1, po_s0, po_s1, idx_use)
+        gm <- .marginal_group_moments(po_m0, po_m1, po_s0, po_s1, idx_use, w)
         mu0_g    <- gm$mu0;    mu1_g    <- gm$mu1
         sigma0_g <- gm$sigma0; sigma1_g <- gm$sigma1
         beta_g   <- gm$beta;   lambda_g <- gm$lambda
 
         if (is_did) {
-          an <- .marginal_group_moments(pre_m0, pre_m1, pre_s0, pre_s1, idx_use)
+          an <- .marginal_group_moments(pre_m0, pre_m1, pre_s0, pre_s1, idx_use, w)
           mu0_pre_g    <- an$mu0;    mu1_pre_g    <- an$mu1
           sigma0_pre_g <- an$sigma0; sigma1_pre_g <- an$sigma1
         } else {
@@ -494,15 +631,15 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
         }
       } else if (is_did) {
         # ---- Residual (conditional) variant, DiD ----
-        mu_D0P0 <- mean(p_D0P0$mu[idx_use])
-        mu_D0P1 <- mean(p_D0P1$mu[idx_use])
-        mu_D1P0 <- mean(p_D1P0$mu[idx_use])
-        mu_D1P1 <- mean(p_D1P1$mu[idx_use])
+        mu_D0P0 <- .wmean(p_D0P0$mu[idx_use], w_use)
+        mu_D0P1 <- .wmean(p_D0P1$mu[idx_use], w_use)
+        mu_D1P0 <- .wmean(p_D1P0$mu[idx_use], w_use)
+        mu_D1P1 <- .wmean(p_D1P1$mu[idx_use], w_use)
 
-        lsig_D0P0 <- mean(log(p_D0P0$sigma[idx_use]))
-        lsig_D0P1 <- mean(log(p_D0P1$sigma[idx_use]))
-        lsig_D1P0 <- mean(log(p_D1P0$sigma[idx_use]))
-        lsig_D1P1 <- mean(log(p_D1P1$sigma[idx_use]))
+        lsig_D0P0 <- .wmean(log(p_D0P0$sigma[idx_use]), w_use)
+        lsig_D0P1 <- .wmean(log(p_D0P1$sigma[idx_use]), w_use)
+        lsig_D1P0 <- .wmean(log(p_D1P0$sigma[idx_use]), w_use)
+        lsig_D1P1 <- .wmean(log(p_D1P1$sigma[idx_use]), w_use)
 
         mu1_g    <- mu_D1P1
         mu0_g    <- mu_D1P0 + (mu_D0P1 - mu_D0P0)  # DiD-implied counterfactual
@@ -521,11 +658,11 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
         sigma0_pre_g <- exp(lsig_D0P0)
       } else {
         # ---- Residual (conditional) variant, simple difference ----
-        mu0_g     <- mean(p_D0$mu[idx_use])
-        sigma0_g  <- mean(p_D0$sigma[idx_use])
-        beta_g    <- mean(p_D1$mu[idx_use] - p_D0$mu[idx_use])
-        lambda_g  <- mean(log(p_D1$sigma[idx_use]) -
-                          log(p_D0$sigma[idx_use]))
+        mu0_g     <- .wmean(p_D0$mu[idx_use], w_use)
+        sigma0_g  <- .wmean(p_D0$sigma[idx_use], w_use)
+        beta_g    <- .wmean(p_D1$mu[idx_use] - p_D0$mu[idx_use], w_use)
+        lambda_g  <- .wmean(log(p_D1$sigma[idx_use]) -
+                            log(p_D0$sigma[idx_use]), w_use)
 
         mu1_g    <- mu0_g + beta_g
         sigma1_g <- sigma0_g * exp(lambda_g)
@@ -569,16 +706,38 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
   out_cols  <- if (is_did) c(base_cols, did_cols) else base_cols
   out_df    <- result_df[, out_cols]
 
+  # Model diagnostics (aliasing, support, pre-period fit). Read-only: they use
+  # the objects computed above and do not touch out_df or the vcov.
+  diag <- NULL
+  if (diagnostics) {
+    diag <- .run_ineqx_diagnostics(
+      model = model, data = data, treat = treat,
+      post = if (is_did) post else NULL, group = group, time_var = time_var,
+      has_time = !is.null(time), w = w, result_df = result_df,
+      ctrl = diag_ctrl
+    )
+  }
+
   # Extract vcov if requested
   vcov_mat <- NULL
   if (vcov) {
+    pw <- model$weights
+    if (!is.null(pw) && abs(mean(pw) - 1) > 1e-6) {
+      warning("The model's prior weights have mean ", signif(mean(pw), 4),
+              " rather than 1. gamlss treats them as frequency weights, so ",
+              "the model-based SEs correspond to an effective n of sum(w) = ",
+              signif(sum(pw), 4), ". For sampling weights, refit with ",
+              "fit_ineqx_model(weights = ...), which rescales them to mean 1.",
+              call. = FALSE)
+    }
     message("  Computing variance-covariance matrix...")
     vcov_mat <- .extract_vcov_numerical(
       model = model, treat = treat, group = group,
       time_var = time_var, data = data,
       group_levels = group_levels, time_levels = time_levels,
       out_df = out_df, estimand = estimand,
-      post = if (is_did) post else NULL
+      post = if (is_did) post else NULL,
+      w = w
     )
   }
 
@@ -598,7 +757,79 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
   # available through the split-step path.
   obj$transform <- attr(model, "ineqx_transform")
   if (is.null(obj$transform)) obj$transform <- "identity"
+  obj$weighted <- !is.null(w)
+  obj$diagnostics <- diag
+  if (!is.null(diag)) .warn_ineqx_diagnostics(diag)
   obj
+}
+
+
+# ---------------------------------------------------------------------------- #
+# Internal: Resolve aggregation weights for the model path
+#
+# Returns a numeric vector aligned with `data` (before na.action), or NULL for
+# unweighted aggregation. `weights` may be:
+#   FALSE     -> unweighted, even if the model was fit with weights
+#   character -> name of a weight column in `data`
+#   numeric   -> vector of length nrow(data)
+#   NULL      -> auto: the column recorded by fit_ineqx_model()
+#                (attr(model, "ineqx_weights")), else a bare column name in
+#                the gamlss call's `weights =` argument that exists in `data`.
+#                If the model has non-constant prior weights that cannot be
+#                matched to a column, warn and aggregate unweighted.
+# ---------------------------------------------------------------------------- #
+
+.resolve_params_weights <- function(weights, model, data) {
+  if (isFALSE(weights)) return(NULL)
+
+  if (is.character(weights)) {
+    if (length(weights) != 1L || !weights %in% names(data)) {
+      stop("Weight variable '", paste(weights, collapse = ", "),
+           "' not found in data")
+    }
+    return(data[[weights]])
+  }
+
+  if (is.numeric(weights)) {
+    if (length(weights) != nrow(data)) {
+      stop("Numeric 'weights' must have length nrow(data) (",
+           length(weights), " != ", nrow(data), ").")
+    }
+    return(weights)
+  }
+
+  if (!is.null(weights)) {
+    stop("'weights' must be NULL, FALSE, a column name, or a numeric vector.")
+  }
+
+  # Auto-detect from the model
+  tag <- attr(model, "ineqx_weights")
+  if (is.character(tag) && length(tag) == 1L && tag %in% names(data)) {
+    return(data[[tag]])
+  }
+  cw <- model$call$weights
+  if (is.name(cw) && as.character(cw) %in% names(data)) {
+    return(data[[as.character(cw)]])
+  }
+  pw <- model$weights
+  if (!is.null(pw) && length(unique(pw)) > 1L) {
+    warning("The model was fit with prior weights, but ineqx_params() could ",
+            "not match them to a column of 'data'. Group shares (pi) and ",
+            "group moments are aggregated UNWEIGHTED. Pass the weights ",
+            "explicitly via ineqx_params(weights = ...) (or weights = FALSE ",
+            "to silence this warning).", call. = FALSE)
+  }
+  NULL
+}
+
+
+# ---------------------------------------------------------------------------- #
+# Internal: (Weighted) mean. w = NULL falls back to mean() so the unweighted
+# path is numerically identical to earlier versions.
+# ---------------------------------------------------------------------------- #
+
+.wmean <- function(x, w = NULL) {
+  if (is.null(w)) mean(x) else sum(w * x) / sum(w)
 }
 
 
@@ -638,15 +869,18 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
 #   m0, m1 : predicted conditional means  m_hat_i(0), m_hat_i(1)  (full vectors)
 #   s0, s1 : predicted conditional SDs    s_hat_i(0), s_hat_i(1)  (full vectors)
 #   idx    : integer row indices of the target sub-population in the cell
+#   w      : optional full-length weight vector (NULL = unweighted); the means
+#            above become weighted means over the target sub-population
 # Returns list(mu0, mu1, sigma0, sigma1, beta, lambda).
 # ---------------------------------------------------------------------------- #
 
-.marginal_group_moments <- function(m0, m1, s0, s1, idx) {
+.marginal_group_moments <- function(m0, m1, s0, s1, idx, w = NULL) {
   m0 <- m0[idx]; m1 <- m1[idx]; s0 <- s0[idx]; s1 <- s1[idx]
-  mu0  <- mean(m0)
-  mu1  <- mean(m1)
-  S2_0 <- mean(s0^2 + m0^2) - mu0^2
-  S2_1 <- mean(s1^2 + m1^2) - mu1^2
+  if (!is.null(w)) w <- w[idx]
+  mu0  <- .wmean(m0, w)
+  mu1  <- .wmean(m1, w)
+  S2_0 <- .wmean(s0^2 + m0^2, w) - mu0^2
+  S2_1 <- .wmean(s1^2 + m1^2, w) - mu1^2
   list(
     mu0    = mu0,
     mu1    = mu1,
@@ -710,7 +944,11 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
 #' @keywords internal
 .extract_vcov_numerical <- function(model, treat, group, time_var, data,
                                      group_levels, time_levels, out_df,
-                                     estimand = "marginal", post = NULL) {
+                                     estimand = "marginal", post = NULL,
+                                     w = NULL) {
+  # `w`: aggregation weights aligned with `data` (NULL = unweighted). Must be
+  # the same weights used for the point estimate so theta0 and the Jacobian
+  # are evaluated at the same aggregation.
 
   # Extract the raw coefficient vcov from the model's QR decompositions.
   raw_vcov <- tryCatch(
@@ -828,16 +1066,23 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
 
   if (estimand == "residual") {
     # --- Fast analytical Jacobian: theta is linear in the raw coefficients ---
+    # (Weighted) column means over the target index set; colMeans() when
+    # unweighted so the unweighted path is unchanged.
+    .cm <- function(X, idx) {
+      if (is.null(w)) return(colMeans(X[idx, , drop = FALSE]))
+      wi <- w[idx]
+      colSums(X[idx, , drop = FALSE] * wi) / sum(wi)
+    }
     jacobian <- matrix(0, n_theta, p)
     for (ti in seq_along(time_levels)) {
       for (ji in seq_along(group_levels)) {
         idx <- cell_idx[[(ti - 1) * J + ji]]
         if (length(idx) == 0) next
         offset <- (ti - 1) * 4 * J
-        jacobian[offset + ji,         1:p_mu]       <- colMeans(X_mu_beta[idx, , drop = FALSE])
-        jacobian[offset + J + ji,     1:p_mu]       <- colMeans(X_mu_mu0[idx, , drop = FALSE])
-        jacobian[offset + 2 * J + ji, (p_mu + 1):p] <- colMeans(X_sig_lam[idx, , drop = FALSE])
-        jacobian[offset + 3 * J + ji, (p_mu + 1):p] <- colMeans(X_sig_lsig[idx, , drop = FALSE])
+        jacobian[offset + ji,         1:p_mu]       <- .cm(X_mu_beta, idx)
+        jacobian[offset + J + ji,     1:p_mu]       <- .cm(X_mu_mu0, idx)
+        jacobian[offset + 2 * J + ji, (p_mu + 1):p] <- .cm(X_sig_lam, idx)
+        jacobian[offset + 3 * J + ji, (p_mu + 1):p] <- .cm(X_sig_lsig, idx)
       }
     }
     full_vcov <- jacobian %*% raw_vcov %*% t(jacobian)
@@ -892,7 +1137,7 @@ ineqx_params <- function(data, model = NULL, treat = NULL, group = NULL,
         for (ji in seq_along(group_levels)) {
           idx <- cell_idx[[(ti - 1) * J + ji]]
           if (length(idx) == 0) next
-          gm <- .marginal_group_moments(po_m0, po_m1, po_s0, po_s1, idx)
+          gm <- .marginal_group_moments(po_m0, po_m1, po_s0, po_s1, idx, w)
           out[offset + ji]         <- gm$beta
           out[offset + J + ji]     <- gm$mu0
           out[offset + 2 * J + ji] <- gm$lambda
@@ -980,6 +1225,7 @@ print.ineqx_params <- function(x, ...) {
       cat(sprintf("\nvcov: %d time periods\n", length(x$vcov)))
     }
   }
+  if (!is.null(x$diagnostics)) .print_ineqx_diagnostics(x$diagnostics)
   invisible(x)
 }
 

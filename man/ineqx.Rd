@@ -88,7 +88,13 @@ the params define a counterfactual baseline, and a GAMLSS model is
 fitted to estimate parameters for observed periods. See Details.}
 
 \item{weights}{Character, name of the weight variable in \code{data}.
-If NULL, equal weights are used.}
+If NULL, equal weights are used. In the descriptive paths the weights
+enter the group means, variances, and shares directly. In the causal
+estimation paths they are treated as sampling weights: rescaled to mean 1
+for the GAMLSS fit (see \code{\link{fit_ineqx_model}}), used for the
+weighted group shares and moments (see \code{\link{ineqx_params}}), and
+carried through the bootstrap replicates. Delta-method SEs are
+model-based, not design-based; prefer the bootstrap for final inference.}
 
 \item{se}{Standard error method. One of:
 \itemize{

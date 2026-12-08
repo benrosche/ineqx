@@ -116,6 +116,12 @@ fit_did_var <- ineqx(params = did_params, ystat = "Var", ref = 1980)
 fit_did_cv2 <- ineqx(params = did_params, ystat = "CV2", ref = 1980)
 ```
 
+How the controls enter the formula determines which parallel-trends
+assumption the counterfactual rests on (additive controls, controls x post,
+or controls x treat x post); see
+`vignette("did-identification")`, which also explains the diagnostics that
+`ineqx_params()` reports.
+
 The DiD params object carries `is_did = TRUE` and the name of the `post`
 column, so downstream plotting and printing know to surface pre-period
 anchors.

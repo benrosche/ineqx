@@ -6,26 +6,26 @@
 \title{Synthetic panel of women's weekly earnings}
 \format{
 A data frame with 15,200 rows (7,600 women x 2 waves) and 12
-variables:
+  variables:
 \describe{
-\item{id}{Person identifier.}
-\item{year}{Survey year (1982--2020).}
-\item{decade}{Decade of the first wave (1980, 1990, 2000, 2010); the same
-for both waves of a person.}
-\item{post}{Wave indicator: 0 = first wave, 1 = second wave (after the
-birth, for mothers).}
-\item{mother}{1 if the woman has her first child between the two waves,
-0 otherwise.}
-\item{earnweek}{Weekly earnings in dollars (0 if not employed).}
-\item{earnwt}{Earnings weight.}
-\item{educ}{Education: factor with levels \code{"HS or less"},
-\code{"Some college"}, \code{"BA+"}.}
-\item{ses}{Socioeconomic status: factor with levels \code{"Low"},
-\code{"Middle"}, \code{"High"}.}
-\item{age}{Age in years.}
-\item{race}{Race/ethnicity: factor with levels \code{"White"},
-\code{"Black"}, \code{"Hispanic"}, \code{"Other"}.}
-\item{married}{1 if married, 0 otherwise.}
+  \item{id}{Person identifier.}
+  \item{year}{Survey year (1982--2020).}
+  \item{decade}{Decade of the first wave (1980, 1990, 2000, 2010); the same
+    for both waves of a person.}
+  \item{post}{Wave indicator: 0 = first wave, 1 = second wave (after the
+    birth, for mothers).}
+  \item{mother}{1 if the woman has her first child between the two waves,
+    0 otherwise.}
+  \item{earnweek}{Weekly earnings in dollars (0 if not employed).}
+  \item{earnwt}{Earnings weight.}
+  \item{educ}{Education: factor with levels \code{"HS or less"},
+    \code{"Some college"}, \code{"BA+"}.}
+  \item{ses}{Socioeconomic status: factor with levels \code{"Low"},
+    \code{"Middle"}, \code{"High"}.}
+  \item{age}{Age in years.}
+  \item{race}{Race/ethnicity: factor with levels \code{"White"},
+    \code{"Black"}, \code{"Hispanic"}, \code{"Other"}.}
+  \item{married}{1 if married, 0 otherwise.}
 }
 }
 \usage{

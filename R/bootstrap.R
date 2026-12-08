@@ -101,6 +101,11 @@ boot_config <- function(B = 100L, parallel = FALSE, ncores = NULL,
 #' @param cl_type Character, parallel cluster type, \code{"fork"} or
 #'   \code{"psock"}. Default \code{NULL} auto-selects (fork off Windows, psock on
 #'   Windows). See \code{\link{boot_config}} for details.
+#' @param weights Optional sampling weights: a character column name in
+#'   \code{data} or a numeric vector of length \code{nrow(data)}. Each
+#'   replicate carries the weights of the resampled rows, rescales them to
+#'   mean 1 for the GAMLSS fit (as \code{\link{fit_ineqx_model}} does), and
+#'   uses them for the group-level aggregation in \code{\link{ineqx_params}}.
 #'
 #' @return An object of class \code{"ineqx_boot"} containing:
 #' \describe{
@@ -127,7 +132,8 @@ bootstrap_se <- function(data, formula_mu, formula_sigma,
                           parallel = FALSE, ncores = NULL,
                           seed = NULL, verbose = TRUE,
                           cl_type = NULL,
-                          blend_params = NULL) {
+                          blend_params = NULL,
+                          weights = NULL) {
 
   if (!requireNamespace("gamlss", quietly = TRUE)) {
     stop("Package 'gamlss' is required for bootstrap_se(). ",
@@ -143,7 +149,8 @@ bootstrap_se <- function(data, formula_mu, formula_sigma,
   # columns up-front cuts memory by a constant factor of ncores.
   needed <- unique(c(
     all.vars(formula_mu), all.vars(formula_sigma),
-    treat, group, time, post
+    treat, group, time, post,
+    if (is.character(weights)) weights else NULL
   ))
   needed <- intersect(needed, names(data))
   if (length(needed)) data <- data[, needed, drop = FALSE]
@@ -170,6 +177,7 @@ bootstrap_se <- function(data, formula_mu, formula_sigma,
     treat = treat, group = group, time = time, post = post,
     ref = ref, ystat = ystat, estimand = estimand, order = order,
     resample_ids = seq_len(nrow(data)),
+    weights = weights,
     blend_params = blend_params
   )
   if (is.null(orig_result)) {
@@ -183,6 +191,7 @@ bootstrap_se <- function(data, formula_mu, formula_sigma,
       treat = treat, group = group, time = time, post = post,
       ref = ref, ystat = ystat, estimand = estimand, order = order,
       boot_indices = boot_indices, ncores = ncores,
+      weights = weights,
       blend_params = blend_params, cl_type = cl_type
     )
   } else {
@@ -197,6 +206,7 @@ bootstrap_se <- function(data, formula_mu, formula_sigma,
           treat = treat, group = group, time = time, post = post,
           ref = ref, ystat = ystat, estimand = estimand, order = order,
           resample_ids = boot_indices[[b]],
+          weights = weights,
           blend_params = blend_params
         ),
         error = function(e) NULL
@@ -374,7 +384,9 @@ print.ineqx_boot <- function(x, ...) {
   # Fit GAMLSS. Mirrors fit_ineqx_model()'s weights handling: when weights is
   # a character name we copy the column into a known local slot `.ineqx_w`
   # both as a data column (for predict()) and as a local symbol (for gamlss's
-  # match.call() resolution).
+  # match.call() resolution). As in fit_ineqx_model(), the weights are treated
+  # as sampling weights and rescaled to mean 1 within the (resampled)
+  # estimation sample.
   if (!is.null(weights)) {
     if (is.character(weights)) {
       if (!weights %in% names(boot_data)) {
@@ -385,6 +397,7 @@ print.ineqx_boot <- function(x, ...) {
       # Numeric vector aligned with the original data; subset by resample_ids
       boot_data$.ineqx_w <- weights[resample_ids]
     }
+    boot_data$.ineqx_w <- .rescale_weights(boot_data$.ineqx_w)
     .ineqx_w <- boot_data$.ineqx_w  # nolint
     model <- gamlss::gamlss(
       formula = formula_mu,
@@ -402,12 +415,15 @@ print.ineqx_boot <- function(x, ...) {
     )
   }
 
-  # Extract parameters (no vcov needed for the bootstrap path)
+  # Extract parameters (no vcov needed for the bootstrap path). The replicate
+  # aggregates (pi, group moments) with the resampled weights.
   params <- ineqx_params(
     model = model, data = boot_data,
     treat = treat, group = group,
     time = time, post = post,
-    ystat = ystat, estimand = estimand, vcov = FALSE, verbose = FALSE
+    ystat = ystat, estimand = estimand, vcov = FALSE, verbose = FALSE,
+    weights = if (is.null(weights)) FALSE else ".ineqx_w",
+    diagnostics = FALSE
   )
 
   # Free the fitted gamlss and resampled data — decomposition only needs params

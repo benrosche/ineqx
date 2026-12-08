@@ -15,6 +15,9 @@ ineqx_params(
   estimand = c("marginal", "residual"),
   vcov = NULL,
   na.action = stats::na.omit,
+  weights = NULL,
+  diagnostics = TRUE,
+  diagnostics_control = list(),
   verbose = TRUE
 )
 }
@@ -75,10 +78,49 @@ referenced by the model's mu/sigma formulas plus \code{treat}, \code{group},
 matching the integrated \code{\link{ineqx}()} path. Pass \code{na.fail} to
 error on NAs, or \code{na.pass} to keep them (and let \code{predict()}
 propagate them).}
+
+\item{weights}{Sampling weights for the group-level aggregation. Only used
+in model mode. One of: \code{NULL} (default) to reuse the model's weights,
+a character column name in \code{data}, a numeric vector of length
+\code{nrow(data)}, or \code{FALSE} to aggregate unweighted. With
+\code{NULL}, the weight column is taken from a model fit by
+\code{\link{fit_ineqx_model}(weights = "col")}, or from a bare column
+name in the \code{weights =} argument of a direct \code{gamlss()} call;
+if the model has non-constant prior weights that cannot be matched to a
+column (e.g. a numeric vector was passed at fit time), a warning is
+issued and the aggregation is unweighted, so pass \code{weights}
+explicitly in that case. When weights are used, \code{pi} is each
+group's weighted share of the treated population in each time period,
+and the group moments (\code{mu0}, \code{sigma0}, \code{beta},
+\code{lambda}, and the DiD pre-period anchors) are weighted means
+(weighted law of total variance for the marginal estimand) over the
+target subpopulation -- the treated in the post period for DiD, the whole
+group-time cell otherwise. The delta-method vcov uses the same weighted
+aggregation. Only relative weights matter here; all-equal weights give
+exactly the unweighted result.}
+
+\item{diagnostics}{Logical, run the model diagnostics described in the
+section \emph{Diagnostics} (model mode only). Default \code{TRUE}. The
+diagnostics only issue warnings and never change any estimate or the
+vcov; set to \code{FALSE} to skip them (bootstrap replicates always do).}
+
+\item{diagnostics_control}{A list of thresholds for the diagnostics:
+\code{sd_ratio} (default 2; a pre-period cell is flagged if the SD ratio
+model/data is above \code{sd_ratio} or below \code{1 / sd_ratio}),
+\code{mean_diff} (default 0.5; flagged if the model and data means
+differ by more than \code{mean_diff} empirical SDs), \code{min_n}
+(default 2; minimum number of treated pre-period observations for the
+comparison) and \code{max_list} (default 5; number of flagged entries
+listed in each warning). Unspecified elements keep their defaults.}
+
+\item{verbose}{Logical, print progress messages (model mode). Default TRUE.}
 }
 \value{
 An object of class \code{"ineqx_desc_params"} (descriptive mode) or
-  \code{"ineqx_params"} (causal mode)
+  \code{"ineqx_params"} (causal mode). In model mode with
+  \code{diagnostics = TRUE}, the element \code{$diagnostics} holds the
+  diagnostics (see the \emph{Diagnostics} section); it is \code{NULL}
+  otherwise.
 }
 \description{
 Constructs a standardized parameter object that serves as the interface
@@ -116,6 +158,79 @@ effects are computed within each group-time cell.
 For the simple difference estimator, the ATT is:
 \deqn{\beta_{D,j} = E[\hat{\mu}(D=1) - \hat{\mu}(D=0) | G=j]}
 }
+\section{Diagnostics}{
+
+In model mode, \code{ineqx_params()} runs three cheap checks (no extra
+model fits; they reuse the predictions and aggregates already computed),
+stores the results in \code{$diagnostics} (a list of data.frames), emits
+one concise warning per check that flags something, and summarises them
+in \code{print()}:
+\describe{
+  \item{\code{aliased}}{Coefficients of the mu or sigma equation that are
+    \code{NA} (aliased: collinear terms or empty interaction cells).
+    Columns \code{equation}, \code{coefficient}.}
+  \item{\code{support}}{For factor variables that the model interacts with
+    \code{treat} and/or \code{post} (read from the model terms; a variable
+    counts as a factor if it evaluates to a factor, character or logical
+    vector, e.g. a factor column or \code{factor(x)}), every level present
+    among the treated target units of a group x time cell (treated,
+    post-period for DiD) must also occur in that cell among the untreated
+    in the pre and in the post period (DiD) or among the untreated (simple
+    difference). For DiD, factors that interact with \code{treat} must also
+    occur among the treated in the pre period. Only the flagged cell x
+    variable x level rows are returned, with the counts in each comparison
+    cell (\code{NA} = not required). Numeric covariates (including
+    polynomials and splines) and additive factors are not checked; the
+    names of the checked factors are in \code{attr(, "checked")}.}
+  \item{\code{prefit}}{(DiD only.) Per group x time cell, the
+    model-implied pre-period mean and SD of the treated (\code{mu1_pre},
+    \code{sigma1_pre}, i.e. marginal or residual moments per
+    \code{estimand}, evaluated at the covariates of the treated target
+    units) versus the empirical mean and SD of the outcome among treated
+    pre-period observations of the cell, weighted with the aggregation
+    weights (population SD formula). The outcome is compared on the scale
+    the model was fit on: the left-hand side of the mu formula evaluated
+    in \code{data} (so \code{log(y)} or \code{log1p(y)} in the formula are
+    honoured), log-transformed if the model was fit with
+    \code{fit_ineqx_model(transform = "log")}. Cells whose SD ratio or
+    standardized mean difference exceed the thresholds in
+    \code{diagnostics_control} are flagged. Large discrepancies typically
+    come from flexible terms (polynomials, splines) interacted with treat
+    x post in small cells, and propagate into \code{sigma0} and
+    \code{lambda}. With time-varying covariates, small differences are
+    expected because the model moments use the treated units'
+    post-period covariates.}
+}
+}
+
+\section{Identification in DiD designs}{
+
+With \code{post}, the counterfactual for each treated post-period unit is
+\eqn{\hat\mu(1,0) + \hat\mu(0,1) - \hat\mu(0,0)} (and the analogous ratio
+for \eqn{\sigma}), evaluated at the unit's own covariates. With controls
+entering additively this imposes plain parallel trends. Interacting
+controls with \code{post} only lets the treated contribute to the
+estimated covariate-specific trends, so part of a heterogeneous treatment
+effect leaks into the counterfactual. Interacting (coarse) controls with
+\code{treat * post} identifies the trends from the untreated only and
+imposes conditional parallel trends in both the mean and the log-SD
+equation (an outcome-regression DiD in the sense of Sant'Anna and Zhao,
+2020). See \code{vignette("did-identification", package = "ineqx")}.
+}
+
+\section{Survey weights and standard errors}{
+
+The delta-method vcov is model-based: it propagates the GAMLSS
+coefficient covariance, treating the weights as fixed, and is not a
+design-based (survey) variance. Fit with \code{\link{fit_ineqx_model}},
+which normalizes the weights to mean 1, so that this covariance reflects
+the actual number of observations; a model fit directly with
+\code{gamlss()} on raw survey weights (e.g. CPS weights with mean
+\eqn{\sim 10^4}) treats them as frequency weights and understates the SEs
+by roughly \eqn{\sqrt{\mathrm{mean}(w)}}. Prefer the bootstrap
+(\code{\link{bootstrap_params}}) for final inference.
+}
+
 \examples{
 # Descriptive counterfactual reference (equal groups, no inequality)
 desc_ref <- ineqx_params(

@@ -7,3 +7,4 @@
 ^doc$
 ^Meta$
 ^\.claude$
+^.*\.tar\.gz$

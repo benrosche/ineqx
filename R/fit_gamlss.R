@@ -20,7 +20,14 @@
 #'   \code{~ treat * group + controls}). Note: one-sided formula.
 #' @param data A data.frame
 #' @param weights Optional character string naming the weight variable in
-#'   \code{data}, or a numeric vector of weights
+#'   \code{data}, or a numeric vector of weights. Weights are treated as
+#'   sampling (probability) weights: they are rescaled to mean 1 within the
+#'   estimation sample (after \code{na.action}) before fitting. Point
+#'   estimates are unaffected by this rescaling, but it keeps gamlss (which
+#'   treats prior weights as frequency weights) from inflating the effective
+#'   sample size to \code{sum(weights)} and shrinking the standard errors.
+#'   When given as a column name, the name is recorded on the model so that
+#'   \code{\link{ineqx_params}} uses the same weights in its aggregation.
 #' @param family A \code{gamlss.family} object specifying the distribution.
 #'   Default: \code{gamlss.dist::NO()} (normal distribution).
 #' @param na.action A function that handles NAs in \code{data}. Applied to the
@@ -76,6 +83,15 @@
 #' pre/post column is) to \code{ineqx_params()}. For \eqn{V_L}, fit with
 #' \code{transform = "log"} and pass \code{ystat = "VL"} to \code{ineqx()}.
 #'
+#' @section Survey weights:
+#' Because weights are normalized to mean 1, the model-based coefficient
+#' covariance (and hence the delta-method SEs from \code{\link{ineqx_params}})
+#' reflects the actual number of observations. These are model-based SEs that
+#' treat the weights as fixed; they are not design-based (they ignore
+#' clustering, stratification, and the extra variance from weighting). Use the
+#' bootstrap (\code{\link{bootstrap_params}} or \code{se = boot_config()} in
+#' \code{\link{ineqx}}) for final inference.
+#'
 #' @section Single-level grouping variables:
 #' A factor or character predictor with only one observed level cannot enter a
 #' model formula (\code{model.matrix()} errors with "contrasts can be applied
@@ -130,6 +146,17 @@ fit_ineqx_model <- function(formula_mu, formula_sigma, data,
   if (!is.null(weights)) vars <- c(vars, ".ineqx_w")
   vars <- intersect(vars, names(data))
   data <- na.action(data[, vars, drop = FALSE])
+
+  # ------------------------------------------------------------------ #
+  # Treat weights as sampling (probability) weights: rescale to mean 1
+  # within the estimation sample. gamlss treats prior weights as frequency
+  # weights, so un-normalized survey weights (e.g. CPS, mean ~ 10^4) would
+  # inflate the effective n to sum(w) and shrink the model-based SEs by
+  # ~ sqrt(mean(w)). Point estimates are invariant to the rescaling.
+  # ------------------------------------------------------------------ #
+  if (!is.null(weights)) {
+    data$.ineqx_w <- .rescale_weights(data$.ineqx_w)
+  }
 
   # ------------------------------------------------------------------ #
   # Drop terms built on single-level factor/character variables. A
@@ -219,7 +246,29 @@ fit_ineqx_model <- function(formula_mu, formula_sigma, data,
   # that ineqx_params() can propagate this to params and ineqx() knows
   # whether ystat = "VL" is valid for a params-supplied call.
   attr(model, "ineqx_transform") <- transform
+  # Record the weight column name so ineqx_params() can reuse the same
+  # weights for the group-level aggregation (pi and group moments). A numeric
+  # weight vector cannot be recovered by name; see ineqx_params(weights=).
+  attr(model, "ineqx_weights") <- if (is.character(weights)) weights else NULL
   model
+}
+
+
+# ---------------------------------------------------------------------------- #
+# Internal: Normalize sampling weights to mean 1
+#
+# Validates a weight vector (finite, non-negative, positive sum) and rescales
+# it to mean 1. Used wherever weights enter a GAMLSS fit so that gamlss's
+# frequency-weight treatment yields an effective n equal to the actual number
+# of observations.
+# ---------------------------------------------------------------------------- #
+
+.rescale_weights <- function(w) {
+  if (!is.numeric(w)) stop("Weights must be numeric.")
+  if (any(!is.finite(w))) stop("Weights must be finite (no NA/NaN/Inf).")
+  if (any(w < 0)) stop("Weights must be non-negative.")
+  if (sum(w) <= 0) stop("Weights must have a positive sum.")
+  w / mean(w)
 }
 
 

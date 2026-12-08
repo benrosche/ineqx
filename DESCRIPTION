@@ -1,7 +1,7 @@
 Package: ineqx
 Type: Package
 Title: Descriptive and Causal Variance Decomposition
-Version: 0.5.0
+Version: 0.5.2
 Authors@R: person("Benjamin", "Rosche", role=c("aut", "cre"),
     email="benjamin.rosche@gmail.com", comment=c(ORCID="0000-0001-5196-625X"))
 Description: Implements descriptive and causal variance decomposition for
@@ -29,5 +29,5 @@ Suggests:
     shinyWidgets
 URL: https://benrosche.github.io/ineqx/, http://benrosche.com/projects/ineqx/
 BugReports: https://github.com/benrosche/ineqx/issues
-RoxygenNote: 7.3.3
 VignetteBuilder: knitr
+Config/roxygen2/version: 8.1.1

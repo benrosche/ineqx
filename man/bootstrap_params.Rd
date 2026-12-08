@@ -40,6 +40,12 @@ bootstrap_params(
 
 \item{ystat}{Character, \code{"Var"} or \code{"CV2"}}
 
+\item{weights}{Optional sampling weights: a character column name in
+\code{data} or a numeric vector of length \code{nrow(data)}. Each
+replicate carries the weights of the resampled rows, rescales them to
+mean 1 for the GAMLSS fit (as \code{\link{fit_ineqx_model}} does), and
+uses them for the group-level aggregation in \code{\link{ineqx_params}}.}
+
 \item{B}{Integer, number of bootstrap replicates. Default 100.}
 
 \item{parallel}{Logical, use parallel computation. Default FALSE.}

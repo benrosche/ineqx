@@ -25,7 +25,14 @@ fit_ineqx_model(
 \item{data}{A data.frame}
 
 \item{weights}{Optional character string naming the weight variable in
-\code{data}, or a numeric vector of weights}
+\code{data}, or a numeric vector of weights. Weights are treated as
+sampling (probability) weights: they are rescaled to mean 1 within the
+estimation sample (after \code{na.action}) before fitting. Point
+estimates are unaffected by this rescaling, but it keeps gamlss (which
+treats prior weights as frequency weights) from inflating the effective
+sample size to \code{sum(weights)} and shrinking the standard errors.
+When given as a column name, the name is recorded on the model so that
+\code{\link{ineqx_params}} uses the same weights in its aggregation.}
 
 \item{family}{A \code{gamlss.family} object specifying the distribution.
 Default: \code{gamlss.dist::NO()} (normal distribution).}
@@ -98,6 +105,17 @@ fit_cv2 <- ineqx(params = params, ystat = "CV2", ref = 1980)
 For the stepwise DiD, pass \code{post = "post01"} (or whatever your
 pre/post column is) to \code{ineqx_params()}. For \eqn{V_L}, fit with
 \code{transform = "log"} and pass \code{ystat = "VL"} to \code{ineqx()}.
+}
+
+\section{Survey weights}{
+
+Because weights are normalized to mean 1, the model-based coefficient
+covariance (and hence the delta-method SEs from \code{\link{ineqx_params}})
+reflects the actual number of observations. These are model-based SEs that
+treat the weights as fixed; they are not design-based (they ignore
+clustering, stratification, and the extra variance from weighting). Use the
+bootstrap (\code{\link{bootstrap_params}} or \code{se = boot_config()} in
+\code{\link{ineqx}}) for final inference.
 }
 
 \section{Single-level grouping variables}{

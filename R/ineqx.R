@@ -91,7 +91,13 @@
 #'   the params define a counterfactual baseline, and a GAMLSS model is
 #'   fitted to estimate parameters for observed periods. See Details.
 #' @param weights Character, name of the weight variable in \code{data}.
-#'   If NULL, equal weights are used.
+#'   If NULL, equal weights are used. In the descriptive paths the weights
+#'   enter the group means, variances, and shares directly. In the causal
+#'   estimation paths they are treated as sampling weights: rescaled to mean 1
+#'   for the GAMLSS fit (see \code{\link{fit_ineqx_model}}), used for the
+#'   weighted group shares and moments (see \code{\link{ineqx_params}}), and
+#'   carried through the bootstrap replicates. Delta-method SEs are
+#'   model-based, not design-based; prefer the bootstrap for final inference.
 #' @param se Standard error method. One of:
 #'   \itemize{
 #'     \item \code{"delta"} or \code{TRUE} (default): delta method SEs. For
@@ -380,7 +386,7 @@ ineqx <- function(y = NULL, ystat = "Var", treat = NULL, post = NULL,
       treat = treat, group = group,
       time = time, post = post,
       ystat = ystat, estimand = estimand,
-      vcov = FALSE
+      vcov = FALSE, weights = weights
     )
 
     # Free the fitted gamlss — bootstrap (if any) refits per replicate
@@ -452,7 +458,7 @@ ineqx <- function(y = NULL, ystat = "Var", treat = NULL, post = NULL,
       treat = treat, group = group,
       time = time, post = post,
       ystat = ystat, estimand = estimand,
-      vcov = extract_vcov
+      vcov = extract_vcov, weights = weights
     )
 
     # Free the fitted gamlss — bootstrap (if any) refits per replicate
@@ -533,7 +539,8 @@ ineqx <- function(y = NULL, ystat = "Var", treat = NULL, post = NULL,
       seed = boot$seed,
       verbose = boot$verbose,
       cl_type = boot$cl_type,
-      blend_params = user_params
+      blend_params = user_params,
+      weights = weights
     )
 
     result$se <- boot_result$se
